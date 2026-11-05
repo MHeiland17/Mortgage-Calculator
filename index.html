@@ -263,6 +263,11 @@
                             <input type="number" id="interestRateInput" value="6.14" step="0.05" min="0.01" max="25" class="w-full pr-8 pl-4 py-2.5 text-slate-900 dark:text-white text-base font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-brand-500 focus:outline-none transition-all">
                             <span class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 font-semibold text-sm">%</span>
                         </div>
+                        <!-- When this differs from the actual rate in the Payment Tracker it's a scenario for projections only -->
+                        <p id="scenarioRateNote" class="hidden mt-1.5 text-[11px] text-indigo-600 dark:text-indigo-300 leading-snug">
+                            <span id="scenarioRateText"></span>
+                            <button id="useActualRateBtn" type="button" class="ml-1 font-bold underline underline-offset-2 hover:text-indigo-200"></button>
+                        </p>
                     </div>
 
                     <!-- Loan Term -->
@@ -610,6 +615,46 @@
                         <ul id="extraRepaymentList" class="mt-3 divide-y divide-slate-200/80 dark:divide-slate-800 text-xs"></ul>
                     </div>
 
+                    <!-- Actual interest rate history: each repayment uses the rate in effect on its date, so changing the
+                         Parameters rate (a scenario) never rewrites repayments already made -->
+                    <div class="p-4 rounded-xl border border-indigo-500/30 bg-indigo-50/60 dark:bg-indigo-500/5">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <span class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center">
+                                <i class="fa-solid fa-percent text-indigo-400 mr-2"></i> Your interest rate
+                            </span>
+                            <span class="text-[11px] text-slate-500 dark:text-slate-400">Each repayment uses the rate in effect on its date</span>
+                        </div>
+
+                        <!-- Shown after an RBA change that isn't reflected here yet -->
+                        <div id="rbaRatePrompt" class="hidden mb-3 flex flex-col sm:flex-row sm:items-center gap-2 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-200">
+                            <i class="fa-solid fa-building-columns text-amber-400 hidden sm:block"></i>
+                            <span id="rbaRatePromptText" class="flex-1 leading-snug"></span>
+                            <span class="flex gap-2 shrink-0">
+                                <button id="rbaRatePromptUse" type="button" class="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-900 font-bold transition-colors"></button>
+                                <button id="rbaRatePromptDismiss" type="button" class="px-2.5 py-1 rounded-md text-amber-700 dark:text-amber-200 hover:bg-amber-500/20 font-semibold transition-colors">Dismiss</button>
+                            </span>
+                        </div>
+
+                        <form id="loanRateForm" class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end" novalidate>
+                            <div class="min-w-0">
+                                <label for="loanRateInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">New rate (% p.a.)</label>
+                                <div class="relative">
+                                    <input type="number" id="loanRateInput" step="0.01" min="0" max="25" data-native-undo class="w-full pl-3 pr-8 py-2 text-sm font-semibold text-slate-900 dark:text-white bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                                    <span class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 font-semibold text-sm">%</span>
+                                </div>
+                            </div>
+                            <div class="min-w-0">
+                                <label for="loanRateDateInput" class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">From</label>
+                                <input type="date" id="loanRateDateInput" data-native-undo class="w-full px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                            </div>
+                            <button type="submit" class="px-4 py-2 text-sm font-bold rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition-colors flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-check"></i> Apply rate
+                            </button>
+                        </form>
+
+                        <ul id="loanRateList" class="mt-3 divide-y divide-slate-200/80 dark:divide-slate-800 text-xs"></ul>
+                    </div>
+
                     <!-- Recent & upcoming payments -->
                     <div>
                         <div class="flex items-center justify-between mb-2">
@@ -634,7 +679,7 @@
                             </table>
                         </div>
                         <p class="mt-2 text-[11px] text-slate-400 dark:text-slate-500 leading-tight">
-                            Assumes the rate, repayment and offset balance stay as entered for the whole loan. Check your lender statement for actual figures.
+                            Uses your interest rate history above for each repayment, and assumes the offset balance stays as entered. Check your lender statement for actual figures.
                         </p>
                     </div>
                 </div>
@@ -993,8 +1038,9 @@
             '2027-08-10T14:30:00+10:00', '2027-09-28T14:30:00+10:00', '2027-11-02T14:30:00+11:00', '2027-12-14T14:30:00+11:00'
         ].map(iso => new Date(iso));
 
-        // Latest cash rate target (the RBA doesn't allow other sites to fetch its data, so update this by hand)
-        const CASH_RATE = { rate: 4.60, change: 0.25, effective: '2026-09-30', asAt: '2026-10-28' };
+        // Latest cash rate target. rba.json (kept current by the daily "Update RBA cash rate" GitHub workflow,
+        // since the RBA doesn't let other sites read its data) replaces this on load; this is the fallback.
+        const CASH_RATE = { rate: 4.85, change: 0.25, effective: '2026-11-04', asAt: '2026-11-04' };
 
         // Lenders publishing home loan rates through Open Banking (Consumer Data Right) that allow browser access
         const LENDERS = [
@@ -1038,6 +1084,8 @@
             loanStartDate: '', // YYYY-MM-DD
             firstPaymentDate: '', // YYYY-MM-DD, blank = one period after start
             extraRepayments: [], // [{ id, date: YYYY-MM-DD, amount }], negative amounts are corrections
+            loanRates: [], // actual rate history [{ id, date: YYYY-MM-DD, rate }], oldest first; the first applies from the loan start
+            rbaPromptDismissed: '', // effective date of the RBA change whose "record your new rate" prompt was dismissed
             ratesPurpose: 'OWNER_OCCUPIED', // lender rate comparison: OWNER_OCCUPIED or INVESTMENT
             currentBank: '', // lender name the borrower is with, highlighted in the rates table
             deductRepaymentsFromOffset: false, // repayments drawn from the offset account from the next repayment on
@@ -1117,7 +1165,7 @@
         let rateMismatch = null; // { lender, variable, fixed } when the entered rate isn't one of the current bank's rates
 
         // Undo / redo history of state snapshots (view-only settings are left out)
-        const HISTORY_IGNORED_KEYS = ['paramsCollapsed', 'dutyExpanded', 'trackerBreakdownExpanded', 'whatIfOffset', 'whatIfOffsetFreq', 'whatIfExtra', 'whatIfExtraFreq', 'whatIfExpanded', 'whatIfComparisons', 'whatIfSelected', 'chartMode', 'ratesPurpose'];
+        const HISTORY_IGNORED_KEYS = ['paramsCollapsed', 'dutyExpanded', 'trackerBreakdownExpanded', 'whatIfOffset', 'whatIfOffsetFreq', 'whatIfExtra', 'whatIfExtraFreq', 'whatIfExpanded', 'whatIfComparisons', 'whatIfSelected', 'rbaPromptDismissed', 'chartMode', 'ratesPurpose'];
         const HISTORY_LIMIT = 100;
         const HISTORY_GROUP_MS = 700; // rapid changes (e.g. typing a number) become one undo step
         const history = { past: [], future: [], committed: null, pendingBase: null, timer: null };
@@ -1139,6 +1187,7 @@
             calculateAll();
             updateHistoryButtons();
             setupBankRatesAutoLoad();
+            loadLatestCashRate();
         });
 
         // Merge a stored/imported state over the defaults and clean up layout values
@@ -1185,7 +1234,22 @@
                     .filter(e => e && isValidISODate(e.date) && typeof e.amount === 'number' && isFinite(e.amount) && e.amount !== 0)
                     .map(e => ({ id: String(e.id || newId()), date: e.date, amount: e.amount }))
                 : [];
+            merged.loanRates = Array.isArray(merged.loanRates)
+                ? merged.loanRates
+                    .filter(e => e && isValidISODate(e.date) && typeof e.rate === 'number' && isFinite(e.rate) && e.rate >= 0 && e.rate <= 25)
+                    .map(e => ({ id: String(e.id || newId()), date: e.date, rate: e.rate }))
+                    .sort((a, b) => a.date.localeCompare(b.date))
+                : [];
+            if (typeof merged.rbaPromptDismissed !== 'string') merged.rbaPromptDismissed = '';
+            seedLoanRates(merged);
             return merged;
+        }
+
+        // A loan with a start date gets its actual rate history started from the rate entered so far, so changing
+        // the Parameters rate afterwards is a scenario that leaves repayments already made alone
+        function seedLoanRates(target) {
+            if (target.loanRates.length || !isValidISODate(target.loanStartDate)) return;
+            target.loanRates = [{ id: newId(), date: target.loanStartDate, rate: target.interestRate }];
         }
 
         function newId() {
@@ -2130,7 +2194,7 @@
             const chips = [
                 ['fa-sack-dollar', `${formatAUDWhole(loanAmount)} loan`],
                 ['fa-house', `${formatAUDWhole(state.propertyPrice)} price`],
-                [rateMismatch ? 'fa-triangle-exclamation' : 'fa-percent', `${state.interestRate}% p.a.`, !!rateMismatch],
+                [rateMismatch ? 'fa-triangle-exclamation' : 'fa-percent', Math.abs(state.interestRate - yourRate()) >= 0.005 ? `${state.interestRate}% scenario (yours ${yourRate()}%)` : `${state.interestRate}% p.a.`, !!rateMismatch],
                 ['fa-hourglass-half', `${state.loanTerm} yrs`]
             ];
             if (state.loanStartDate) chips.push(['fa-calendar-day', `Started ${formatDate(parseISODate(state.loanStartDate))}`]);
@@ -2465,6 +2529,14 @@
             // Payment tracker dates
             loanStartDateInput.addEventListener('change', (e) => {
                 state.loanStartDate = isValidISODate(e.target.value) ? e.target.value : '';
+                if (state.loanStartDate) {
+                    // The first rate applies from the loan start, so keep its date in step
+                    if (state.loanRates.length) {
+                        state.loanRates = state.loanRates.map((entry, i) => i === 0 ? { ...entry, date: state.loanStartDate } : entry)
+                            .sort((a, b) => a.date.localeCompare(b.date));
+                    }
+                    seedLoanRates(state);
+                }
                 saveAndRecalculate();
             });
 
@@ -2530,6 +2602,79 @@
                 saveAndRecalculate();
                 flushHistory();
                 showToast('Extra repayment removed (Ctrl+Z to undo)', 'fa-trash-can');
+            });
+
+            // Actual interest rate history: record a new rate from a date. Repayments before that date keep their rates.
+            const loanRateInput = document.getElementById('loanRateInput');
+            const loanRateDateInput = document.getElementById('loanRateDateInput');
+            loanRateInput.addEventListener('input', () => { loanRateInput.dataset.touched = '1'; });
+
+            document.getElementById('loanRateForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const rate = Math.round(parseFloat(loanRateInput.value) * 100) / 100;
+                const date = loanRateDateInput.value;
+                if (!hasLoanRates()) {
+                    showToast('Add your loan start date first', 'fa-triangle-exclamation');
+                    return;
+                }
+                if (!isFinite(rate) || rate <= 0 || rate > 25) {
+                    showToast('Enter a rate between 0 and 25%', 'fa-triangle-exclamation');
+                    loanRateInput.focus();
+                    return;
+                }
+                if (!isValidISODate(date)) {
+                    showToast('Choose the date the rate starts', 'fa-triangle-exclamation');
+                    return;
+                }
+                if (date < state.loanStartDate) {
+                    showToast('Date is before the loan start date', 'fa-triangle-exclamation');
+                    return;
+                }
+
+                const actualBefore = actualRateOn(startOfToday());
+                // On the loan start date this corrects the starting rate; on another entry's date it replaces that one
+                const sameDay = date === state.loanStartDate ? state.loanRates[0] : state.loanRates.find(x => x.date === date);
+                state.loanRates = sameDay
+                    ? state.loanRates.map(x => x === sameDay ? { ...x, rate } : x)
+                    : [...state.loanRates, { id: newId(), date, rate }].sort((a, b) => a.date.localeCompare(b.date));
+                // Keep the Parameters rate in step unless it's being used for a different scenario
+                if (Math.abs(state.interestRate - actualBefore) < 0.005) {
+                    state.interestRate = actualRateOn(startOfToday());
+                    interestRateInput.value = state.interestRate;
+                }
+                delete loanRateInput.dataset.touched;
+                flushHistory();
+                saveAndRecalculate();
+                flushHistory();
+                showToast(`${rate}% recorded from ${formatDate(parseISODate(date))} (Ctrl+Z to undo)`, 'fa-percent');
+            });
+
+            document.getElementById('loanRateList').addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-remove-loan-rate]');
+                if (!btn) return;
+                state.loanRates = state.loanRates.filter(x => x.id !== btn.dataset.removeLoanRate);
+                flushHistory();
+                saveAndRecalculate();
+                flushHistory();
+                showToast('Rate change removed (Ctrl+Z to undo)', 'fa-trash-can');
+            });
+
+            document.getElementById('useActualRateBtn').addEventListener('click', () => {
+                state.interestRate = actualRateOn(startOfToday());
+                interestRateInput.value = state.interestRate;
+                saveAndRecalculate();
+            });
+
+            document.getElementById('rbaRatePromptUse').addEventListener('click', (e) => {
+                loanRateInput.value = e.currentTarget.dataset.rate;
+                loanRateInput.dataset.touched = '1';
+                loanRateDateInput.focus();
+                showToast('Check the date your lender applies it from, then Apply rate', 'fa-calendar-day');
+            });
+            document.getElementById('rbaRatePromptDismiss').addEventListener('click', () => {
+                state.rbaPromptDismissed = CASH_RATE.effective;
+                saveStateToStorage();
+                renderLoanRates();
             });
 
             document.getElementById('trackerShowAllBtn').addEventListener('click', () => {
@@ -2649,12 +2794,13 @@
             other: ['bg-slate-50', 'dark:bg-slate-800/40', 'border-slate-200/80', 'dark:border-slate-800']
         };
 
-        function renderFrequencyComparison(loanAmount, years, payments) {
+        function renderFrequencyComparison(schedules, payments) {
             const totals = {};
             Object.entries(FREQUENCIES).forEach(([key, f]) => {
-                const perYear = payments[key] * f.perYear;
-                const paid = perYear * years;
-                totals[key] = { perYear, interest: state.repaymentType === 'IO' ? paid : paid - loanAmount };
+                totals[key] = {
+                    perYear: payments[key] * f.perYear,
+                    interest: schedules[key].rows.reduce((sum, row) => sum + row.interest, 0)
+                };
             });
             const base = totals[state.frequency];
             const baseName = FREQUENCIES[state.frequency].name.toLowerCase();
@@ -2828,48 +2974,28 @@
             depositPctLabel.textContent = `(${depositPct}%)`;
             loanAmountDisplay.textContent = formatAUDWhole(loanAmount);
 
-            const r = (state.interestRate / 100);
             const years = state.loanTerm;
-
-            let monthlyPayment = 0;
-            let fortnightlyPayment = 0;
-            let weeklyPayment = 0;
-
-            if (loanAmount > 0) {
-                if (state.repaymentType === 'IO') {
-                    monthlyPayment = (loanAmount * r) / 12;
-                    fortnightlyPayment = (loanAmount * r) / 26;
-                    weeklyPayment = (loanAmount * r) / 52;
-                } else {
-                    const iMonthly = r / 12;
-                    const nMonthly = years * 12;
-
-                    if (iMonthly > 0) {
-                        monthlyPayment = loanAmount * (iMonthly * Math.pow(1 + iMonthly, nMonthly)) / (Math.pow(1 + iMonthly, nMonthly) - 1);
-                    } else {
-                        monthlyPayment = loanAmount / nMonthly;
-                    }
-
-                    const iFortnightly = r / 26;
-                    const nFortnightly = years * 26;
-                    fortnightlyPayment = loanAmount * (iFortnightly * Math.pow(1 + iFortnightly, nFortnightly)) / (Math.pow(1 + iFortnightly, nFortnightly) - 1);
-
-                    const iWeekly = r / 52;
-                    const nWeekly = years * 52;
-                    weeklyPayment = loanAmount * (iWeekly * Math.pow(1 + iWeekly, nWeekly)) / (Math.pow(1 + iWeekly, nWeekly) - 1);
-                }
-            }
-
-            let activePayment = monthlyPayment;
-            if (state.frequency === 'weekly') {
-                activePayment = weeklyPayment;
-            } else if (state.frequency === 'fortnightly') {
-                activePayment = fortnightlyPayment;
-            }
-            const freq = FREQUENCIES[state.frequency];
 
             // Extra repayments need a loan start date to know where they fall in the loan
             const monthDate = state.loanStartDate ? (k => addMonthsClamped(parseISODate(state.loanStartDate), k)) : null;
+            // Projections use the actual rate history up to today, then the Parameters (scenario) rate
+            const r = scenarioRateFn(monthDate);
+
+            // Scheduled repayment at each frequency (no offset or extras): the one due next, at the scenario rate
+            const schedules = {};
+            const payments = {};
+            Object.entries(FREQUENCIES).forEach(([key, f]) => {
+                const dateFn = getPeriodDateFn(key);
+                schedules[key] = loanAmount > 0
+                    ? generatePaymentSchedule(loanAmount, scenarioRateFn(dateFn), years, state.repaymentType, 0, f.perYear)
+                    : { rows: [] };
+                payments[key] = currentRepayment(schedules[key], dateFn);
+            });
+            const monthlyPayment = payments.monthly;
+            const fortnightlyPayment = payments.fortnightly;
+            const weeklyPayment = payments.weekly;
+            const activePayment = payments[state.frequency];
+            const freq = FREQUENCIES[state.frequency];
             const extrasByMonth = monthDate
                 ? groupExtrasByPeriod(state.extraRepayments, monthDate, years * 12)
                 : new Map();
@@ -2901,6 +3027,7 @@
                 summaryExtraDetail.textContent = `${extrasCount} payment${extrasCount === 1 ? '' : 's'} · ${extrasInterestSaved >= 0 ? 'saves' : 'adds'} ${formatAUD(Math.abs(extrasInterestSaved))} interest`;
             }
             renderExtraRepaymentList();
+            renderLoanRates();
 
             // RBA schedule and lender rates (re-matched to the current loan on every change)
             renderRbaInfo();
@@ -2917,13 +3044,13 @@
             offsetInterestSaved.textContent = formatAUD(interestSaved);
             offsetTimeSaved.textContent = formatMonthsToYears(monthsSaved);
             offsetNewTerm.textContent = formatMonthsToYears(offsetSchedule.payoffMonths);
-            updateOffsetDrawdownNote(loanAmount, r, years);
+            updateOffsetDrawdownNote(loanAmount, years);
 
             // Frequency Grid
             freqWeeklyVal.textContent = formatAUD(weeklyPayment);
             freqFortnightlyVal.textContent = formatAUD(fortnightlyPayment);
             freqMonthlyVal.textContent = formatAUD(monthlyPayment);
-            renderFrequencyComparison(loanAmount, years, { weekly: weeklyPayment, fortnightly: fortnightlyPayment, monthly: monthlyPayment });
+            renderFrequencyComparison(schedules, payments);
 
             // NSW Stamp Duty calculations
             const stampDuty = calculateNSWStampDuty(state.propertyPrice, state.isFHB, state.propertyType);
@@ -2937,7 +3064,7 @@
             updateParamsSummary(loanAmount);
 
             // Payment tracker (uses the selected repayment frequency)
-            updatePaymentTracker(loanAmount, r, years);
+            updatePaymentTracker(loanAmount, years);
 
             // Update Table
             updateAmortizationTable(offsetSchedule.yearlySummary);
@@ -2954,6 +3081,21 @@
         // 5. RBA cash rate & meeting schedule
         function sydneyDayKey(date) {
             return date.toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' }); // YYYY-MM-DD
+        }
+
+        // Swap in the latest decision from rba.json (published alongside this page); keeps the fallback if it's missing
+        async function loadLatestCashRate() {
+            try {
+                const response = await fetch('rba.json', { cache: 'no-cache' });
+                if (!response.ok) return;
+                const data = await response.json();
+                const valid = Number.isFinite(data.rate) && Number.isFinite(data.change)
+                    && isValidISODate(data.effective) && isValidISODate(data.asAt);
+                if (!valid || data.effective < CASH_RATE.effective) return;
+                Object.assign(CASH_RATE, { rate: data.rate, change: data.change, effective: data.effective, asAt: data.asAt });
+                renderRbaInfo();
+                renderLoanRates();
+            } catch (e) { /* offline or opened as a file: keep the fallback */ }
         }
 
         function renderRbaInfo() {
@@ -3326,7 +3468,7 @@
             rateMismatch = null;
             const lender = state.currentBank && bankRates && bankRates.lenders.find(l => l.name === state.currentBank);
             const matches = lender ? matchingLenderRates(lender) : [];
-            if (matches.length && !matches.some(r => Math.abs(r.rate * 100 - state.interestRate) < 0.005)) {
+            if (matches.length && !matches.some(r => Math.abs(r.rate * 100 - yourRate()) < 0.005)) {
                 rateMismatch = {
                     lender: lender.name,
                     variable: lowestRate(matches.filter(r => r.type === 'VARIABLE')),
@@ -3351,7 +3493,7 @@
 
                 document.getElementById('rateMismatchTitle').textContent = `Your interest rate doesn't match ${rateMismatch.lender}`;
                 document.getElementById('rateMismatchDetail').textContent =
-                    `You've entered ${state.interestRate}%, which isn't one of ${rateMismatch.lender}'s current rates for your loan. Their lowest is ${options}.`;
+                    `Your rate of ${yourRate()}% isn't one of ${rateMismatch.lender}'s current rates for your loan. Their lowest is ${options}.`;
                 const useBtn = document.getElementById('rateMismatchUseBtn');
                 useBtn.textContent = `Use ${pct(suggestion.rate)}%`;
                 useBtn.dataset.useRate = pct(suggestion.rate);
@@ -3367,10 +3509,10 @@
             const lvr = state.propertyPrice > 0 ? loanAmount / state.propertyPrice : 0;
             const interestOnly = state.repaymentType === 'IO';
             const freq = FREQUENCIES[state.frequency];
-            const currentPayment = repaymentAtRate(state.interestRate);
+            const currentPayment = repaymentAtRate(yourRate());
 
             document.getElementById('bankRatesScenario').textContent =
-                `${state.ratesPurpose === 'INVESTMENT' ? 'Investor' : 'Owner occupier'} · ${interestOnly ? 'Interest only' : 'Principal & interest'} · LVR ${(lvr * 100).toFixed(1)}% · ${formatAUDWhole(loanAmount)} loan · your rate ${state.interestRate}%`;
+                `${state.ratesPurpose === 'INVESTMENT' ? 'Investor' : 'Owner occupier'} · ${interestOnly ? 'Interest only' : 'Principal & interest'} · LVR ${(lvr * 100).toFixed(1)}% · ${formatAUDWhole(loanAmount)} loan · your rate ${yourRate()}%`;
 
             const tbody = document.getElementById('bankRatesTableBody');
             const headline = document.getElementById('bankRatesHeadline');
@@ -3479,7 +3621,7 @@
                     ${changeBadge(best)}
                     <span class="text-slate-300">at ${escapeHtml(best.lender)}</span>
                     <span class="text-slate-400">(${escapeHtml(best.product)})</span>
-                    ${diff < -0.005 ? `<span class="block sm:inline text-xs text-brand-400 font-semibold sm:ml-1">${formatAUD(Math.abs(diff))} ${freq.suffix} less than your ${state.interestRate}%</span>` : ''}`;
+                    ${diff < -0.005 ? `<span class="block sm:inline text-xs text-brand-400 font-semibold sm:ml-1">${formatAUD(Math.abs(diff))} ${freq.suffix} less than your ${yourRate()}%</span>` : ''}`;
             }
 
             const okCount = bankRates.lenders.filter(l => l.ok).length;
@@ -3523,7 +3665,7 @@
                 const perYear = FREQUENCIES[state.frequency].perYear;
                 const totalPeriods = Math.round(state.loanTerm * perYear);
                 const extras = groupExtrasByPeriod(state.extraRepayments, dateForPeriod, totalPeriods);
-                const plan = generatePaymentSchedule(loanAmount, state.interestRate / 100, state.loanTerm, state.repaymentType, state.offsetBalance, perYear, extras);
+                const plan = generatePaymentSchedule(loanAmount, actualRateFn(dateForPeriod), state.loanTerm, state.repaymentType, state.offsetBalance, perYear, extras);
                 const asOf = parseISODate(asOfISO);
                 const today = parseISODate(todayISO);
                 plan.rows.forEach(row => {
@@ -3560,7 +3702,7 @@
         }
 
         // When repayments come out of the offset, say how many it covers and roughly when it runs out
-        function updateOffsetDrawdownNote(loanAmount, annualRate, years) {
+        function updateOffsetDrawdownNote(loanAmount, years) {
             const note = document.getElementById('offsetDeductNote');
             const asOfNote = document.getElementById('offsetAsOfNote');
             asOfNote.classList.toggle('hidden', !state.deductRepaymentsFromOffset || !state.offsetBalanceAsOf);
@@ -3577,7 +3719,7 @@
             const dateForPeriod = getPeriodDateFn();
             const extras = dateForPeriod ? groupExtrasByPeriod(state.extraRepayments, dateForPeriod, totalPeriods) : new Map();
             const drawdownFrom = offsetDrawdownStart(dateForPeriod, totalPeriods);
-            const plan = generatePaymentSchedule(loanAmount, annualRate, years, state.repaymentType, state.offsetBalance, freq.perYear, extras, drawdownFrom);
+            const plan = generatePaymentSchedule(loanAmount, actualRateFn(dateForPeriod), years, state.repaymentType, state.offsetBalance, freq.perYear, extras, drawdownFrom);
 
             note.classList.remove('hidden');
             if (plan.offsetRunsOutAt === null) {
@@ -3603,24 +3745,88 @@
             return n;
         }
 
-        // Date of repayment n at the selected frequency, or null without a loan start date
-        function getPeriodDateFn() {
+        // Date of repayment n at the selected frequency (or `frequency`), or null without a loan start date
+        function getPeriodDateFn(frequency = state.frequency) {
             const firstPayment = getFirstPaymentDate();
             if (!firstPayment) return null;
             // Count automatic dates from the start date so a 31st start stays on month-end (not stuck on the 28th)
             const anchor = state.firstPaymentDate ? firstPayment : parseISODate(state.loanStartDate);
             const shift = state.firstPaymentDate ? 0 : 1;
-            return (n) => addPeriods(anchor, n - 1 + shift, state.frequency);
+            return (n) => addPeriods(anchor, n - 1 + shift, frequency);
+        }
+
+        // Actual rate history (state.loanRates, oldest first): the first entry applies from the loan start and
+        // each later one from its date. It's separate from the Parameters rate, which is a scenario for projections,
+        // so trying a worst case there never rewrites repayments already made.
+        function hasLoanRates() {
+            return state.loanRates.length > 0 && !!state.loanStartDate;
+        }
+
+        function actualRateOn(date) {
+            const iso = toISODate(date);
+            let rate = state.loanRates[0].rate;
+            for (const entry of state.loanRates) {
+                if (entry.date > iso) break;
+                rate = entry.rate;
+            }
+            return rate;
+        }
+
+        function startOfToday() {
+            const now = new Date();
+            return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        }
+
+        // The rate you're paying today (% p.a.): from the history, or the Parameters rate without one.
+        // Lender comparisons use this rather than a worst-case scenario rate.
+        function yourRate() {
+            return hasLoanRates() ? actualRateOn(startOfToday()) : state.interestRate;
+        }
+
+        // Rate (decimal) for repayment n from the actual history; the Parameters rate when there's no history
+        function actualRateFn(dateFn) {
+            if (!hasLoanRates() || !dateFn) return state.interestRate / 100;
+            return (n) => actualRateOn(dateFn(n)) / 100;
+        }
+
+        // Projections: the actual history for repayments already due, the Parameters (scenario) rate from today on.
+        // While the Parameters rate matches today's actual rate there's no scenario, so upcoming recorded changes apply too.
+        function scenarioRateFn(dateFn) {
+            if (!hasLoanRates() || !dateFn) return state.interestRate / 100;
+            const today = startOfToday();
+            if (Math.abs(state.interestRate - actualRateOn(today)) < 0.005) return actualRateFn(dateFn);
+            return (n) => {
+                const due = dateFn(n);
+                return (due < today ? actualRateOn(due) : state.interestRate) / 100;
+            };
+        }
+
+        // The repayment from today on in a schedule: the next one due (the first one without dates)
+        function currentRepayment(schedule, dateFn) {
+            if (!schedule.rows.length) return 0;
+            const today = startOfToday();
+            const row = dateFn ? (schedule.rows.find(r => dateFn(r.n) >= today) || schedule.rows[schedule.rows.length - 1]) : schedule.rows[0];
+            return row.payment;
+        }
+
+        // P&I repayment that clears `balance` over `periods` at `periodRate`
+        function amortisedPayment(balance, periodRate, periods) {
+            if (periods <= 0) return balance;
+            return periodRate > 0
+                ? balance * (periodRate * Math.pow(1 + periodRate, periods)) / (Math.pow(1 + periodRate, periods) - 1)
+                : balance / periods;
         }
 
         // Per-repayment schedule at the selected frequency (supports offset and extra repayments).
         // From repayment `drawdownFrom` on, each repayment is taken out of the offset balance.
+        // annualRate is a decimal, or a function of the repayment number for a rate that changes over time:
+        // when it changes, the repayment is recalculated for the repayments left (as a variable loan does).
         function generatePaymentSchedule(principal, annualRate, years, type, offset, perYear, extrasByPeriod = new Map(), drawdownFrom = null) {
-            const rate = annualRate / perYear;
+            const rateFor = typeof annualRate === 'function' ? annualRate : () => annualRate;
             const totalPeriods = Math.round(years * perYear);
-            const payment = rate > 0
-                ? principal * (rate * Math.pow(1 + rate, totalPeriods)) / (Math.pow(1 + rate, totalPeriods) - 1)
-                : principal / totalPeriods;
+            let annual = rateFor(1);
+            let rate = annual / perYear;
+            let payment = amortisedPayment(principal, rate, totalPeriods);
 
             const rows = [];
             const appliedExtras = [];
@@ -3642,12 +3848,19 @@
                 applyExtras(n - 1);
                 if (balance <= 0.005) break;
 
+                const nextAnnual = rateFor(n);
+                if (nextAnnual !== annual) {
+                    annual = nextAnnual;
+                    rate = annual / perYear;
+                    payment = amortisedPayment(balance, rate, totalPeriods - n + 1);
+                }
+
                 const interest = Math.max(0, balance - offsetLeft) * rate;
                 let principalPaid = type === 'IO' ? 0 : payment - interest;
                 if (principalPaid >= balance) principalPaid = balance;
 
                 balance = Math.max(0, balance - principalPaid);
-                rows.push({ n, interest, principal: principalPaid, payment: interest + principalPaid, balance });
+                rows.push({ n, interest, principal: principalPaid, payment: interest + principalPaid, balance, rate: annual });
 
                 if (drawdownFrom !== null && n >= drawdownFrom && offsetLeft > 0) {
                     offsetLeft = Math.max(0, offsetLeft - (interest + principalPaid));
@@ -3659,7 +3872,7 @@
         }
 
         // Payment tracker: payments made so far, next payment and overall progress
-        function updatePaymentTracker(loanAmount, annualRate, years) {
+        function updatePaymentTracker(loanAmount, years) {
             const firstPayment = getFirstPaymentDate();
             const autoBtn = document.getElementById('firstPaymentAutoBtn');
             const hint = document.getElementById('firstPaymentHint');
@@ -3687,8 +3900,10 @@
             const extrasByPeriod = groupExtrasByPeriod(state.extraRepayments, dateForPeriod, totalPeriods);
             const drawdownFrom = offsetDrawdownStart(dateForPeriod, totalPeriods);
 
-            const offsetPlan = generatePaymentSchedule(loanAmount, annualRate, years, state.repaymentType, state.offsetBalance, perYear, extrasByPeriod, drawdownFrom);
-            const standardPlan = generatePaymentSchedule(loanAmount, annualRate, years, state.repaymentType, 0, perYear, extrasByPeriod);
+            // Actual rate history: the rate in effect on each repayment date
+            const loanRate = actualRateFn(dateForPeriod);
+            const offsetPlan = generatePaymentSchedule(loanAmount, loanRate, years, state.repaymentType, state.offsetBalance, perYear, extrasByPeriod, drawdownFrom);
+            const standardPlan = generatePaymentSchedule(loanAmount, loanRate, years, state.repaymentType, 0, perYear, extrasByPeriod);
             const rows = offsetPlan.rows;
             rows.forEach(row => { row.date = dateForPeriod(row.n); });
 
@@ -3833,6 +4048,78 @@
                 </li>`).join('');
         }
 
+        // Actual rate history in the tracker, the scenario note under the Parameters rate, and the RBA prompt
+        function renderLoanRates() {
+            const list = document.getElementById('loanRateList');
+            const note = document.getElementById('scenarioRateNote');
+            const prompt = document.getElementById('rbaRatePrompt');
+            if (!hasLoanRates()) {
+                list.innerHTML = '';
+                note.classList.add('hidden');
+                prompt.classList.add('hidden');
+                return;
+            }
+
+            const today = startOfToday();
+            const todayISO = toISODate(today);
+            const actualNow = actualRateOn(today);
+            const pct = (rate) => `${Number(rate.toFixed(2))}%`;
+
+            // Newest first; the oldest applies from the loan start
+            const rates = state.loanRates;
+            const current = [...rates].reverse().find(e => e.date <= todayISO) || rates[0];
+            list.innerHTML = [...rates].reverse().map(entry => {
+                const i = rates.indexOf(entry);
+                const change = i > 0 ? entry.rate - rates[i - 1].rate : 0;
+                const badge = entry === current
+                    ? '<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">Current</span>'
+                    : entry.date > todayISO
+                        ? '<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300">Upcoming</span>'
+                        : '';
+                return `
+                <li class="flex items-center justify-between gap-3 py-2">
+                    <span class="text-slate-600 dark:text-slate-300">${i === 0 ? 'From loan start' : 'From'} ${formatDate(parseISODate(entry.date))}${badge}</span>
+                    <span class="flex items-center gap-2">
+                        ${Math.abs(change) >= 0.005 ? `<span class="text-[11px] font-semibold ${change > 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}">${change > 0 ? '+' : '−'}${Math.abs(change).toFixed(2)}</span>` : ''}
+                        <span class="font-bold text-slate-900 dark:text-white">${pct(entry.rate)}</span>
+                        ${i === 0
+                            ? '<span class="w-7 h-7" aria-hidden="true"></span>'
+                            : `<button type="button" data-remove-loan-rate="${entry.id}" class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors" title="Remove" aria-label="Remove rate change"><i class="fa-solid fa-xmark"></i></button>`}
+                    </span>
+                </li>`;
+            }).join('');
+
+            // The form starts from the Parameters rate (one click records it) until the user types their own
+            const rateInput = document.getElementById('loanRateInput');
+            const dateInput = document.getElementById('loanRateDateInput');
+            if (!rateInput.dataset.touched && document.activeElement !== rateInput) rateInput.value = state.interestRate;
+            if (!dateInput.value) dateInput.value = todayISO;
+
+            // Parameters rate different from the actual one: it's a scenario for projections only
+            const scenario = Math.abs(state.interestRate - actualNow) >= 0.005;
+            note.classList.toggle('hidden', !scenario);
+            if (scenario) {
+                document.getElementById('scenarioRateText').textContent =
+                    `Scenario: projections use ${pct(state.interestRate)} from today. Your actual rate is ${pct(actualNow)}; repayments already made keep their rates.`;
+                document.getElementById('useActualRateBtn').textContent = `Use ${pct(actualNow)}`;
+            }
+
+            // After an RBA change that isn't reflected in the history yet, offer the rate with the change passed on
+            const latest = rates[rates.length - 1];
+            const daysSince = Math.round((today - parseISODate(CASH_RATE.effective)) / 86400000);
+            const showPrompt = CASH_RATE.change !== 0 && CASH_RATE.effective > state.loanStartDate && latest.date < CASH_RATE.effective
+                && state.rbaPromptDismissed !== CASH_RATE.effective && daysSince >= 0 && daysSince <= 60;
+            prompt.classList.toggle('hidden', !showPrompt);
+            if (showPrompt) {
+                const suggested = Math.round((actualNow + CASH_RATE.change) * 100) / 100;
+                document.getElementById('rbaRatePromptText').textContent =
+                    `The RBA ${CASH_RATE.change > 0 ? 'raised' : 'cut'} the cash rate by ${Math.abs(CASH_RATE.change).toFixed(2)}% from ${formatDate(parseISODate(CASH_RATE.effective))}. If your lender passes it on, record your new rate and the date it starts.`;
+                const use = document.getElementById('rbaRatePromptUse');
+                use.textContent = `Use ${pct(suggested)}`;
+                use.dataset.rate = suggested;
+            }
+        }
+
         function renderTrackerTable(rows, made, appliedExtras, daysToNext) {
             const tbody = document.getElementById('trackerTableBody');
             const wrap = document.getElementById('trackerTableWrap');
@@ -3896,22 +4183,19 @@
         // offsetTopUp ({ fromMonth, perMonth, lump }) adds perMonth to the offset before each repayment from fromMonth on
         // (plus a one-off lump before repayment fromMonth). It is kept
         // apart from the starting balance so repayments drawn from the offset never come out of it (extra on top)
+        // annualRate is a decimal, or a function of the month number for a rate that changes over time
+        // (the repayment is then recalculated for the months left).
         function generateAmortizationSchedule(principal, annualRate, years, type, offset, extrasByMonth = new Map(), drawdownFromMonth = null, offsetTopUp = null) {
-            const monthlyRate = annualRate / 12;
+            const rateFor = typeof annualRate === 'function' ? annualRate : () => annualRate;
+            let annual = rateFor(1);
+            let monthlyRate = annual / 12;
             const totalMonths = years * 12;
 
             let balance = principal;
             let cumulativeInterest = 0;
             let cumulativePrincipal = 0;
 
-            let monthlyPayment = 0;
-            if (type === 'IO') {
-                monthlyPayment = principal * monthlyRate;
-            } else {
-                monthlyPayment = monthlyRate > 0
-                    ? principal * (monthlyRate * Math.pow(1 + monthlyRate, totalMonths)) / (Math.pow(1 + monthlyRate, totalMonths) - 1)
-                    : principal / totalMonths;
-            }
+            let monthlyPayment = type === 'IO' ? principal * monthlyRate : amortisedPayment(principal, monthlyRate, totalMonths);
 
             const yearlySummary = [];
             const labels = [];
@@ -3961,6 +4245,14 @@
                     yearPrincipal += applied;
                     cumulativePrincipal += applied;
                 });
+
+                // Rate changed: recalculate the repayment for the months left
+                const nextAnnual = rateFor(m);
+                if (nextAnnual !== annual) {
+                    annual = nextAnnual;
+                    monthlyRate = annual / 12;
+                    if (type !== 'IO') monthlyPayment = amortisedPayment(balance, monthlyRate, totalMonths - m + 1);
+                }
 
                 // Balance subject to interest with offset cap
                 const effectiveBalance = Math.max(0, balance - offsetLeft - toppedUp);

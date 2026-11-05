@@ -4145,29 +4145,46 @@
                 if (!extrasAfter.has(extra.afterPeriod)) extrasAfter.set(extra.afterPeriod, []);
                 extrasAfter.get(extra.afterPeriod).push(extra);
             });
-            const extraRows = (afterPeriod) => (extrasAfter.get(afterPeriod) || []).map(extra => `
+
+            // Change since the previous entry, shown beside a value when there is one: green when it's good news
+            // (more principal, less interest or a lower balance), red when it isn't
+            const delta = (diff, goodWhenUp) => Math.abs(diff) < 0.005 ? '' : `<span class="ml-1 text-[10px] font-semibold ${(diff > 0) === goodWhenUp
+                ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}">${diff > 0 ? '+' : '−'}${formatAUD(Math.abs(diff))}</span>`;
+            // Balance before an entry: after the previous repayment and any extras that followed it
+            const balanceBefore = (n) => {
+                const extras = extrasAfter.get(n - 1);
+                if (extras && extras.length) return extras[extras.length - 1].balanceAfter;
+                return n > 1 ? rows[n - 2].balance : null;
+            };
+
+            const extraRows = (afterPeriod) => (extrasAfter.get(afterPeriod) || []).map((extra, j, list) => {
+                const prevBalance = j > 0 ? list[j - 1].balanceAfter : afterPeriod > 0 ? rows[afterPeriod - 1].balance : null;
+                return `
                     <tr class="bg-sky-50/70 dark:bg-sky-500/10">
                         <td class="py-2 px-3 font-semibold text-sky-600 dark:text-sky-400"><i class="fa-solid fa-plus text-[10px]"></i></td>
                         <td class="py-2 px-3 whitespace-nowrap">${formatDate(parseISODate(extra.date))}<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${extra.applied < 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'}">${extra.applied < 0 ? 'Correction' : 'Extra'}</span></td>
                         <td class="py-2 px-3">${formatAUD(extra.applied)}</td>
                         <td class="py-2 px-3 text-brand-600 dark:text-brand-400 font-medium">${formatAUD(extra.applied)}</td>
                         <td class="py-2 px-3 text-slate-400">—</td>
-                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white">${formatAUD(extra.balanceAfter)}</td>
-                    </tr>`).join('');
+                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">${formatAUD(extra.balanceAfter)}${prevBalance === null ? '' : delta(extra.balanceAfter - prevBalance, false)}</td>
+                    </tr>`;
+            }).join('');
 
             tbody.innerHTML = (start === 0 ? extraRows(0) : '') + rows.slice(start, end).map((row, offsetIndex) => {
                 const i = start + offsetIndex;
                 const rowClass = i === made
                     ? 'bg-indigo-50/70 dark:bg-indigo-500/10'
                     : i < made ? 'text-slate-500 dark:text-slate-400' : '';
+                const prev = i > 0 ? rows[i - 1] : null;
+                const prevBalance = balanceBefore(row.n);
                 return `
                     <tr class="${rowClass}" ${i === made ? 'data-next-row' : ''}>
                         <td class="py-2 px-3 font-semibold">${row.n}</td>
                         <td class="py-2 px-3 whitespace-nowrap">${formatDate(row.date)}${statusBadge(i)}</td>
-                        <td class="py-2 px-3">${formatAUD(row.payment)}</td>
-                        <td class="py-2 px-3 text-brand-600 dark:text-brand-400 font-medium">${formatAUD(row.principal)}</td>
-                        <td class="py-2 px-3 text-amber-600 dark:text-amber-400 font-medium">${formatAUD(row.interest)}</td>
-                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white">${formatAUD(row.balance)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">${formatAUD(row.payment)}${prev ? delta(row.payment - prev.payment, false) : ''}</td>
+                        <td class="py-2 px-3 text-brand-600 dark:text-brand-400 font-medium whitespace-nowrap">${formatAUD(row.principal)}${prev ? delta(row.principal - prev.principal, true) : ''}</td>
+                        <td class="py-2 px-3 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap">${formatAUD(row.interest)}${prev ? delta(row.interest - prev.interest, false) : ''}</td>
+                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">${formatAUD(row.balance)}${prevBalance === null ? '' : delta(row.balance - prevBalance, false)}</td>
                     </tr>` + extraRows(row.n);
             }).join('');
 

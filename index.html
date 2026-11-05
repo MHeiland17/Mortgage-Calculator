@@ -4148,7 +4148,8 @@
 
             // Change since the previous entry, shown beside a value when there is one: green when it's good news
             // (more principal, less interest or a lower balance), red when it isn't
-            const delta = (diff, goodWhenUp) => Math.abs(diff) < 0.005 ? '' : `<span class="ml-1 text-[10px] font-semibold ${(diff > 0) === goodWhenUp
+            // (on the left of the right-aligned balance, so the balances still line up)
+            const delta = (diff, goodWhenUp, before = false) => Math.abs(diff) < 0.005 ? '' : `<span class="${before ? 'mr-1' : 'ml-1'} text-[10px] font-semibold ${(diff > 0) === goodWhenUp
                 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}">${diff > 0 ? '+' : '−'}${formatAUD(Math.abs(diff))}</span>`;
             // Balance before an entry: after the previous repayment and any extras that followed it
             const balanceBefore = (n) => {
@@ -4166,7 +4167,7 @@
                         <td class="py-2 px-3">${formatAUD(extra.applied)}</td>
                         <td class="py-2 px-3 text-brand-600 dark:text-brand-400 font-medium">${formatAUD(extra.applied)}</td>
                         <td class="py-2 px-3 text-slate-400">—</td>
-                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">${formatAUD(extra.balanceAfter)}${prevBalance === null ? '' : delta(extra.balanceAfter - prevBalance, false)}</td>
+                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">${prevBalance === null ? '' : delta(extra.balanceAfter - prevBalance, false, true)}${formatAUD(extra.balanceAfter)}</td>
                     </tr>`;
             }).join('');
 
@@ -4184,7 +4185,7 @@
                         <td class="py-2 px-3 whitespace-nowrap">${formatAUD(row.payment)}${prev ? delta(row.payment - prev.payment, false) : ''}</td>
                         <td class="py-2 px-3 text-brand-600 dark:text-brand-400 font-medium whitespace-nowrap">${formatAUD(row.principal)}${prev ? delta(row.principal - prev.principal, true) : ''}</td>
                         <td class="py-2 px-3 text-amber-600 dark:text-amber-400 font-medium whitespace-nowrap">${formatAUD(row.interest)}${prev ? delta(row.interest - prev.interest, false) : ''}</td>
-                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">${formatAUD(row.balance)}${prevBalance === null ? '' : delta(row.balance - prevBalance, false)}</td>
+                        <td class="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white whitespace-nowrap">${prevBalance === null ? '' : delta(row.balance - prevBalance, false, true)}${formatAUD(row.balance)}</td>
                     </tr>` + extraRows(row.n);
             }).join('');
 
